@@ -8,6 +8,7 @@
 
 const YEARS_BEFORE = 1;
 const YEARS_AFTER = 2;
+const WIDGET_DAYS = 30;
 
 const fm = FileManager.local();
 const settingsPath = fm.joinPath(fm.documentsDirectory(), "agenda-annuel.json");
@@ -21,6 +22,21 @@ function loadSettings() {
   }
 }
 
+// Ajoute à la table les évènements de la période (sans répétition).
+async function fetchEvents(events, from, to, calendars) {
+  if (!calendars.length) return;
+  for (const ev of await CalendarEvent.between(from, to, calendars)) {
+    const item = {
+      t: ev.title || "(sans titre)",
+      s: ev.startDate.getTime(),
+      e: ev.endDate.getTime(),
+      a: ev.isAllDay,
+      c: ev.calendar.identifier,
+    };
+    events.set(JSON.stringify(item), item);
+  }
+}
+
 async function loadData() {
   const calendars = await Calendar.forEvents();
   const year = new Date().getFullYear();
@@ -28,20 +44,8 @@ async function loadData() {
   const last = year + YEARS_AFTER;
   const events = new Map();
   // Une requête par année : iOS limite l'étendue d'une recherche.
-  for (let y = first; calendars.length && y <= last; y++) {
-    const found = await CalendarEvent.between(
-      new Date(y, 0, 1), new Date(y + 1, 0, 1), calendars);
-    for (const ev of found) {
-      const item = {
-        t: ev.title || "(sans titre)",
-        s: ev.startDate.getTime(),
-        e: ev.endDate.getTime(),
-        a: ev.isAllDay,
-        c: ev.calendar.identifier,
-      };
-      // Un évènement à cheval sur deux années est renvoyé deux fois.
-      events.set(JSON.stringify(item), item);
-    }
+  for (let y = first; y <= last; y++) {
+    await fetchEvents(events, new Date(y, 0, 1), new Date(y + 1, 0, 1), calendars);
   }
   return {
     year, first, last,
@@ -332,7 +336,148 @@ function buildHTML(data) {
 <script>(${page.toString()})(${json});</script></body></html>`;
 }
 
+// ---- Widget « prochains évènements » ----
+
+const startOfDay = (ms, plus = 0) => {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus).getTime();
+};
+const frDate = (ms, options) => new Date(ms).toLocaleDateString("fr-FR", options);
+const frTime = ms => new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+// Évènements non terminés des agendas cochés, regroupés par jour.
+async function upcomingGroups(now) {
+  const hidden = loadSettings().hidden;
+  const calendars = (await Calendar.forEvents()).filter(c => !hidden.includes(c.identifier));
+  const colors = new Map(calendars.map(c => [c.identifier, c.color.hex]));
+  const today = startOfDay(now);
+  const found = new Map();
+  await fetchEvents(found, new Date(today), new Date(startOfDay(now, WIDGET_DAYS)), calendars);
+
+  const seen = new Set();
+  const groups = new Map();
+  const list = [...found.values()].filter(ev => ev.e > now)
+    .sort((a, b) => startOfDay(a.s) - startOfDay(b.s) || b.a - a.a || a.s - b.s);
+  for (const ev of list) {
+    // Même évènement dans deux agendas : une seule fois.
+    const key = JSON.stringify([ev.t.trim().toLowerCase(), ev.a, startOfDay(ev.s),
+      startOfDay(ev.e - 1), ev.a || [ev.s, ev.e]]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const day = startOfDay(ev.s);
+    const lastDay = Math.max(day, startOfDay(ev.e - 1));
+    const end = frDate(lastDay, { day: "numeric", month: "short" });
+    const ongoing = day < today;
+    let when, short;
+    if (ongoing) {
+      when = lastDay > today ? "jusqu'au " + end
+        : ev.a ? "dernier jour" : "jusqu'à " + frTime(ev.e);
+      short = lastDay > today ? "→ " + end : ev.a ? "" : "→ " + frTime(ev.e);
+    } else if (ev.a) {
+      when = lastDay > day ? "jusqu'au " + end : "Toute la journée";
+      short = lastDay > day ? "→ " + end : "";
+    } else {
+      when = frTime(ev.s) + (lastDay > day ? " → " + end : "");
+      short = frTime(ev.s);
+    }
+    const title = ongoing ? "En cours"
+      : day === today ? "Aujourd'hui"
+      : day === startOfDay(now, 1) ? "Demain"
+      : frDate(day, { weekday: "short", day: "numeric", month: "short" });
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push({ title: ev.t, when, short, color: colors.get(ev.c), end: ev.e });
+  }
+  const running = groups.get("En cours");
+  if (running) {
+    running.sort((a, b) => a.end - b.end);
+    groups.delete("En cours");
+    return [["En cours", running], ...groups];
+  }
+  return [...groups];
+}
+
+async function buildWidget(family) {
+  const fg = Color.dynamic(new Color("#1d1a17"), new Color("#f2f0ee"));
+  const dim = Color.dynamic(new Color("#77706a"), new Color("#9b9590"));
+  const widget = new ListWidget();
+  widget.backgroundColor = Color.dynamic(new Color("#ffffff"), new Color("#141414"));
+  widget.setPadding(12, 14, 12, 14);
+  widget.url = URLScheme.forRunningScript();
+
+  const now = Date.now();
+  // Souhait seulement : iOS décide du moment réel.
+  widget.refreshAfterDate = new Date(Math.min(now + 30 * 60000, startOfDay(now, 1)));
+
+  const message = text => {
+    const t = widget.addText(text);
+    t.font = Font.systemFont(13);
+    t.textColor = dim;
+  };
+  let groups;
+  try {
+    groups = await upcomingGroups(now);
+  } catch (e) {
+    message("Agendas illisibles. Touchez pour ouvrir le script.");
+    return widget;
+  }
+  if (!groups.length) {
+    message("Rien de prévu dans les " + WIDGET_DAYS + " prochains jours.");
+    return widget;
+  }
+
+  const HEADER = 19, ROW = 18;
+  const tall = Device.screenSize().height >= 800;
+  const large = family === "large" || family === "extraLarge";
+  const small = family === "small";
+  let rows = large ? 10 : small ? 3 : 4;
+  let room = large ? (tall ? 315 : 285) : (tall ? 130 : 120);
+  // Les évènements en cours ne doivent pas évincer tous les suivants.
+  const maxRunning = groups.length > 1 ? (large ? 3 : small ? 1 : 2) : rows;
+
+  for (const [title, items] of groups) {
+    if (rows < 1 || room < HEADER + ROW) break;
+    room -= HEADER;
+    const head = widget.addText(title.toUpperCase());
+    head.font = Font.boldSystemFont(10);
+    head.textColor = dim;
+    head.lineLimit = 1;
+    widget.addSpacer(3);
+    for (const it of title === "En cours" ? items.slice(0, maxRunning) : items) {
+      if (rows < 1 || room < ROW) break;
+      rows--;
+      room -= ROW;
+      const line = widget.addStack();
+      line.centerAlignContent();
+      const mark = line.addStack();
+      mark.size = new Size(4, 13);
+      mark.cornerRadius = 2;
+      mark.backgroundColor = new Color("#" + it.color.replace("#", ""));
+      line.addSpacer(6);
+      const name = line.addText(it.title);
+      name.font = Font.mediumSystemFont(13);
+      name.textColor = fg;
+      name.lineLimit = 1;
+      line.addSpacer();
+      const text = small ? it.short : it.when;
+      if (text) {
+        const when = line.addText(text);
+        when.font = Font.systemFont(11);
+        when.textColor = dim;
+        when.lineLimit = 1;
+      }
+      widget.addSpacer(2);
+    }
+  }
+  widget.addSpacer();
+  return widget;
+}
+
 async function main() {
+  if (config.runsInWidget) {
+    Script.setWidget(await buildWidget(config.widgetFamily));
+    return;
+  }
   let data;
   try {
     data = await loadData();

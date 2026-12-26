@@ -23,3 +23,12 @@ Les barres montrent les évènements sur toute la journée ou d'au moins 24 h.
 Trois barres au plus s'affichent côte à côte, les plus longues d'abord ; un trait rouge
 signale les jours où il y en a d'autres : toucher le jour pour les voir.
 Un même évènement présent dans deux agendas n'est affiché qu'une fois.
+
+## Widget « prochains évènements »
+
+1. Appui long sur l'écran d'accueil, *Modifier* > *Ajouter un widget* > **Scriptable**,
+   format moyen ou grand conseillé.
+2. Appui long sur le widget, *Modifier le widget* > *Script* : **Agenda annuel**.
+
+Il liste les évènements des 30 prochains jours, réunions comprises, pour les agendas cochés
+dans **Agendas**. Le toucher ouvre le calendrier annuel. iOS décide de la fréquence de mise à jour.
