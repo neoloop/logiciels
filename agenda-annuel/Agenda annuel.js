@@ -1,0 +1,332 @@
+// Variables used by Scriptable.
+// These must be at the very top of the file. Do not edit.
+// icon-color: deep-blue; icon-glyph: calendar-alt;
+
+// Agenda annuel : toute l'année sur un écran, à partir des agendas
+// configurés dans iOS (Google, Microsoft 365, iCloud...).
+// Lecture seule. Aucune donnée ne quitte le téléphone.
+
+const YEARS_BEFORE = 1;
+const YEARS_AFTER = 2;
+
+const fm = FileManager.local();
+const settingsPath = fm.joinPath(fm.documentsDirectory(), "agenda-annuel.json");
+
+function loadSettings() {
+  try {
+    const s = JSON.parse(fm.readString(settingsPath));
+    return { hidden: Array.isArray(s.hidden) ? s.hidden : [] };
+  } catch (e) {
+    return { hidden: [] };
+  }
+}
+
+async function loadData() {
+  const calendars = await Calendar.forEvents();
+  const year = new Date().getFullYear();
+  const first = year - YEARS_BEFORE;
+  const last = year + YEARS_AFTER;
+  const events = new Map();
+  // Une requête par année : iOS limite l'étendue d'une recherche.
+  for (let y = first; calendars.length && y <= last; y++) {
+    const found = await CalendarEvent.between(
+      new Date(y, 0, 1), new Date(y + 1, 0, 1), calendars);
+    for (const ev of found) {
+      const item = {
+        t: ev.title || "(sans titre)",
+        s: ev.startDate.getTime(),
+        e: ev.endDate.getTime(),
+        a: ev.isAllDay,
+        c: ev.calendar.identifier,
+      };
+      // Un évènement à cheval sur deux années est renvoyé deux fois.
+      events.set(JSON.stringify(item), item);
+    }
+  }
+  return {
+    year, first, last,
+    hidden: loadSettings().hidden,
+    calendars: calendars.map(c => ({
+      id: c.identifier, name: c.title, color: "#" + c.color.hex.replace("#", ""),
+    })),
+    events: [...events.values()],
+  };
+}
+
+const CSS = `
+:root { --bg:#fff; --fg:#1d1a17; --dim:#77706a; --line:#e6e2de; --we:#f4eee9; --accent:#d6452b; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#141414; --fg:#f2f0ee; --dim:#9b9590; --line:#2d2b2a; --we:#25211e; --accent:#ff7a5f; }
+}
+* { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
+html, body { height:100%; background:var(--bg); color:var(--fg);
+  font-family:-apple-system, system-ui, sans-serif; -webkit-text-size-adjust:none; }
+body { display:flex; flex-direction:column; min-height:600px;
+  padding:8px max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
+button { font:inherit; color:inherit; background:none; border:0; }
+header { display:flex; align-items:center; gap:4px; padding:0 2px 8px; }
+h1 { font-size:38px; font-weight:900; letter-spacing:-1px; line-height:1; margin-right:auto;
+  font-variant-numeric:tabular-nums; }
+header button { min-width:44px; height:44px; font-size:26px; border-radius:12px; }
+header #filter { font-size:15px; font-weight:600; padding:0 10px; background:var(--we); }
+header button:disabled { opacity:.25; }
+#year { flex:1; min-height:0; display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); column-gap:3px; }
+.month { display:flex; flex-direction:column; min-height:0; }
+.month h2 { font-size:9.5px; font-weight:800; text-align:center; padding-bottom:3px;
+  border-bottom:2px solid var(--fg); margin-bottom:2px; }
+.days { position:relative; flex:1; min-height:0; display:grid; grid-template-rows:repeat(31, minmax(0,1fr)); }
+.day { display:flex; align-items:center; gap:1px; padding:0 0 0 1px; min-height:0; overflow:hidden;
+  border-bottom:1px solid var(--line); font-size:11px; font-variant-numeric:tabular-nums; }
+.day small { font-size:7px; color:var(--dim); }
+.day.we { background:var(--we); font-weight:700; }
+.day.today { background:var(--accent); color:#fff; font-weight:800; }
+.day.today small { color:#fff; }
+.bars { position:absolute; top:0; bottom:0; right:0; width:12px; pointer-events:none; }
+.bar { position:absolute; border-radius:4px; overflow:hidden; color:#1d1a17; font-weight:800;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  line-height:1.1; border:.5px solid var(--bg); }
+#back { position:fixed; inset:0; background:rgba(0,0,0,.4); display:flex; align-items:flex-end; justify-content:center; }
+#back[hidden] { display:none; }
+#sheet { background:var(--bg); width:100%; max-width:560px; max-height:75%; overflow:auto;
+  border-radius:18px 18px 0 0; padding:18px 18px max(24px, env(safe-area-inset-bottom)); }
+#sheet h3 { font-size:19px; margin-bottom:8px; }
+#sheet p { color:var(--dim); font-size:15px; line-height:1.4; }
+.row { display:flex; align-items:center; gap:12px; min-height:46px; padding:6px 0;
+  border-bottom:1px solid var(--line); font-size:16px; overflow-wrap:anywhere; }
+.row i { flex:none; width:12px; height:12px; border-radius:4px; }
+.row div { flex:1; min-width:0; }
+.row small { display:block; color:var(--dim); font-size:13px; }
+.row input { width:22px; height:22px; accent-color:var(--accent); }
+@media (min-width:700px) {
+  .day { font-size:12px; gap:4px; } .day small { font-size:9px; }
+  .month h2 { font-size:12px; } .bars { width:55%; }
+}
+`;
+
+// Exécutée dans la page web, pas dans Scriptable : ne dépend que de DATA.
+function page(DATA) {
+  const MONTHS = ["JAN", "FÉV", "MAR", "AVR", "MAI", "JUIN", "JUIL", "AOÛ", "SEP", "OCT", "NOV", "DÉC"];
+  const LETTERS = ["D", "L", "M", "M", "J", "V", "S"];
+  const DAY_MS = 86400000;
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const hidden = new Set(DATA.hidden);
+  const cals = new Map(DATA.calendars.map(c => [c.id, c]));
+  let year = DATA.year;
+
+  // Numéro de jour indépendant des changements d'heure.
+  const dayNo = (y, m, d) => Date.UTC(y, m, d) / DAY_MS;
+  const dayOf = ms => {
+    const d = new Date(ms);
+    return dayNo(d.getFullYear(), d.getMonth(), d.getDate());
+  };
+  for (const ev of DATA.events) {
+    ev.from = dayOf(ev.s);
+    // Une fin à minuit pile n'occupe pas le jour suivant.
+    ev.to = Math.max(ev.from, dayOf(ev.e - 1));
+    ev.bar = ev.a || ev.e - ev.s >= DAY_MS;
+  }
+
+  // Évènements affichés, sans doublon entre deux agendas.
+  function visible() {
+    const seen = new Set();
+    return DATA.events.filter(ev => {
+      if (hidden.has(ev.c)) return false;
+      const key = JSON.stringify([ev.t.trim().toLowerCase(), ev.from, ev.to, ev.a || [ev.s, ev.e]]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function pastel(hex) {
+    const n = parseInt(hex.slice(1, 7), 16);
+    const mix = v => Math.round(v * 0.5 + 255 * 0.5);
+    return "rgb(" + [n >> 16 & 255, n >> 8 & 255, n & 255].map(mix).join(",") + ")";
+  }
+  const colorOf = ev => (cals.get(ev.c) || { color: "#888888" }).color;
+
+  // Répartit les barres d'un mois en couloirs, par groupe qui se chevauche.
+  function layout(items) {
+    items.sort((a, b) => a.from - b.from || b.to - a.to);
+    let group = [], ends = [], groupEnd = -Infinity;
+    const close = () => group.forEach(it => { it.lanes = ends.length; });
+    for (const it of items) {
+      if (it.from > groupEnd) { close(); group = []; ends = []; }
+      let lane = ends.findIndex(end => end < it.from);
+      if (lane < 0) lane = ends.length;
+      ends[lane] = it.to;
+      it.lane = lane;
+      group.push(it);
+      groupEnd = Math.max(groupEnd, it.to);
+    }
+    close();
+  }
+
+  function render() {
+    $("title").textContent = year;
+    $("prev").disabled = year <= DATA.first;
+    $("next").disabled = year >= DATA.last;
+    const root = $("year");
+    root.textContent = "";
+    const bars = visible().filter(ev => ev.bar);
+    const today = dayOf(Date.now());
+    const rowHeights = [];
+    MONTHS.forEach((name, m) => {
+      const col = el("section", "month");
+      col.append(el("h2", "", name));
+      const days = el("div", "days");
+      const start = dayNo(year, m, 1);
+      const count = new Date(year, m + 1, 0).getDate();
+      for (let d = 1; d <= count; d++) {
+        const wd = new Date(year, m, d).getDay();
+        const cell = el("div", "day" + (wd % 6 ? "" : " we") + (start + d - 1 === today ? " today" : ""), d);
+        cell.append(el("small", "", LETTERS[wd]));
+        cell.onclick = () => showDay(m, d);
+        days.append(cell);
+      }
+      const items = bars.filter(ev => ev.from < start + count && ev.to >= start).map(ev => ({
+        ev, from: Math.max(ev.from, start) - start, to: Math.min(ev.to, start + count - 1) - start,
+      }));
+      layout(items);
+      const layer = el("div", "bars");
+      days.append(layer);
+      col.append(days);
+      root.append(col);
+      rowHeights.push([layer, items]);
+    });
+    // Second passage : les tailles réelles sont connues.
+    for (const [layer, items] of rowHeights) {
+      const row = layer.clientHeight / 31;
+      const full = layer.clientWidth;
+      for (const it of items) {
+        const width = full / it.lanes;
+        const n = it.to - it.from + 1;
+        const bar = el("div", "bar");
+        bar.style.cssText = "top:" + it.from * row + "px;height:" + (n * row - 1) + "px;left:" +
+          it.lane * width + "px;width:" + width + "px;background:" + pastel(colorOf(it.ev));
+        const size = Math.max(5, Math.min(10, width * 0.8, row * 0.8));
+        bar.style.fontSize = size + "px";
+        const max = Math.max(1, Math.floor((n * row - 3) / (size * 1.1)));
+        // Sous 4 px de large le texte serait illisible : couleur seule.
+        if (width >= 4) {
+          for (const ch of Array.from(it.ev.t.trim().toUpperCase()).slice(0, max)) {
+            bar.append(el("span", "", ch === " " ? "\u00a0" : ch));
+          }
+        }
+        layer.append(bar);
+      }
+    }
+  }
+
+  function openSheet(title, nodes) {
+    const sheet = $("sheet");
+    sheet.textContent = "";
+    sheet.append(el("h3", "", title), ...nodes);
+    sheet.scrollTop = 0;
+    $("back").hidden = false;
+  }
+
+  function row(tag, color, title, sub) {
+    const r = el(tag, "row");
+    const dot = el("i");
+    dot.style.background = color;
+    const text = el("div", "", title);
+    if (sub) text.append(el("small", "", sub));
+    r.append(dot, text);
+    return r;
+  }
+
+  function showDay(m, d) {
+    const n = dayNo(year, m, d);
+    const short = ms => new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    const time = ms => new Date(ms).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    const list = visible().filter(ev => ev.from <= n && ev.to >= n)
+      .sort((a, b) => b.bar - a.bar || a.s - b.s);
+    openSheet(
+      new Date(year, m, d).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+      list.length ? list.map(ev => {
+        const when = ev.from !== ev.to
+          ? (ev.a ? short(ev.s) + " → " + short(ev.e - 1)
+                  : short(ev.s) + " " + time(ev.s) + " → " + short(ev.e) + " " + time(ev.e))
+          : ev.a ? "Toute la journée" : time(ev.s) + " – " + time(ev.e);
+        const cal = cals.get(ev.c);
+        return row("div", colorOf(ev), ev.t, when + (cal ? " · " + cal.name : ""));
+      }) : [el("p", "", "Rien de prévu.")]);
+  }
+
+  function showFilter() {
+    openSheet("Agendas affichés", DATA.calendars.length ? DATA.calendars.map(c => {
+      const r = row("label", c.color, c.name);
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = !hidden.has(c.id);
+      box.onchange = () => {
+        if (box.checked) hidden.delete(c.id); else hidden.add(c.id);
+        render();
+      };
+      r.append(box);
+      return r;
+    }) : [el("p", "", "Aucun agenda trouvé. Ajoutez vos comptes dans Réglages > Apps > Calendrier > Comptes, puis relancez le script.")]);
+  }
+
+  const go = step => {
+    const y = year + step;
+    if (y >= DATA.first && y <= DATA.last) { year = y; render(); }
+  };
+  $("prev").onclick = () => go(-1);
+  $("next").onclick = () => go(1);
+  $("filter").onclick = showFilter;
+  $("back").onclick = e => { if (e.target === $("back")) $("back").hidden = true; };
+  window.addEventListener("resize", render);
+  // Relu par Scriptable à la fermeture.
+  window.getHidden = () => JSON.stringify([...hidden]);
+  render();
+  if (!DATA.calendars.length) showFilter();
+}
+
+function buildHTML(data) {
+  // "<" échappé : un titre d'évènement ne peut pas fermer la balise script.
+  const json = JSON.stringify(data).replace(/</g, "\\u003c");
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>${CSS}</style></head><body>
+<header><h1 id="title"></h1>
+<button id="prev" aria-label="Année précédente">‹</button>
+<button id="next" aria-label="Année suivante">›</button>
+<button id="filter">Agendas</button></header>
+<main id="year"></main>
+<div id="back" hidden><div id="sheet"></div></div>
+<script>(${page.toString()})(${json});</script></body></html>`;
+}
+
+async function main() {
+  let data;
+  try {
+    data = await loadData();
+  } catch (e) {
+    const alert = new Alert();
+    alert.title = "Impossible de lire les agendas";
+    alert.message = "Autorisez l'accès complet dans Réglages > Confidentialité et sécurité > Calendriers > Scriptable.\n\n" + e;
+    alert.addCancelAction("OK");
+    await alert.present();
+    return;
+  }
+  const view = new WebView();
+  await view.loadHTML(buildHTML(data));
+  await view.present(true); // rend la main à la fermeture
+  try {
+    const hidden = JSON.parse(await view.evaluateJavaScript("getHidden()"));
+    fm.writeString(settingsPath, JSON.stringify({ hidden }));
+  } catch (e) {
+    console.error("Choix des agendas non enregistré : " + e);
+  }
+}
+
+await main();
+Script.complete();
