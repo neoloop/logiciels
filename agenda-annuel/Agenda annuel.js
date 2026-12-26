@@ -86,7 +86,7 @@ footer button:disabled { opacity:.35; }
 .day.today { background:var(--accent); color:#fff; font-weight:800; }
 .day.today small { color:#fff; }
 .bars { position:absolute; top:0; bottom:0; right:0; width:12px; pointer-events:none; }
-.bars.dense { width:18px; }
+.bars.dense { width:15px; }
 .bar { position:absolute; border-radius:4px; overflow:hidden; color:#1d1a17; font-weight:800;
   display:flex; flex-direction:column; align-items:center; justify-content:center;
   line-height:1.1; border:.5px solid var(--bg); }
