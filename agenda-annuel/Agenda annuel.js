@@ -66,8 +66,8 @@ body { display:flex; flex-direction:column; min-height:600px;
 button { font:inherit; color:inherit; background:none; border:0; }
 /* Scriptable superpose ses boutons (fermer, partager) en haut à gauche et à
    droite : le titre se place entre eux, les commandes sont en bas. */
-header { flex:none; height:100px; padding-bottom:8px; display:flex; align-items:flex-end; justify-content:center; }
-@media (orientation:landscape) { header { height:64px; } }
+header { flex:none; height:110px; padding-bottom:18px; display:flex; align-items:flex-end; justify-content:center; }
+@media (orientation:landscape) { header { height:64px; padding-bottom:8px; } }
 h1 { font-size:36px; font-weight:900; letter-spacing:-1px; line-height:1; font-variant-numeric:tabular-nums; }
 footer { flex:none; display:flex; justify-content:space-between; gap:8px; padding-top:6px; }
 footer button { min-width:72px; height:44px; font-size:26px; border-radius:12px; background:var(--we); }
