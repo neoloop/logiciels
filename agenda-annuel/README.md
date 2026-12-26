@@ -20,4 +20,6 @@ Toute l'année sur un écran d'iPhone, à partir des agendas déjà configurés 
 - **Toucher un jour** : voir tous ses évènements, y compris les rendez-vous à heure fixe.
 
 Les barres montrent les évènements sur toute la journée ou d'au moins 24 h.
+Trois barres au plus s'affichent côte à côte, les plus longues d'abord ; un trait rouge
+signale les jours où il y en a d'autres : toucher le jour pour les voir.
 Un même évènement présent dans deux agendas n'est affiché qu'une fois.

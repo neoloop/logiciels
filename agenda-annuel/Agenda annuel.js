@@ -62,14 +62,17 @@ const CSS = `
 html, body { height:100%; background:var(--bg); color:var(--fg);
   font-family:-apple-system, system-ui, sans-serif; -webkit-text-size-adjust:none; }
 body { display:flex; flex-direction:column; min-height:600px;
-  padding:8px max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
+  padding:0 max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
 button { font:inherit; color:inherit; background:none; border:0; }
-header { display:flex; align-items:center; gap:4px; padding:0 2px 8px; }
-h1 { font-size:38px; font-weight:900; letter-spacing:-1px; line-height:1; margin-right:auto;
-  font-variant-numeric:tabular-nums; }
-header button { min-width:44px; height:44px; font-size:26px; border-radius:12px; }
-header #filter { font-size:15px; font-weight:600; padding:0 10px; background:var(--we); }
-header button:disabled { opacity:.25; }
+/* Scriptable superpose ses boutons (fermer, partager) en haut à gauche et à
+   droite : le titre se place entre eux, les commandes sont en bas. */
+header { flex:none; height:100px; padding-bottom:8px; display:flex; align-items:flex-end; justify-content:center; }
+@media (orientation:landscape) { header { height:64px; } }
+h1 { font-size:36px; font-weight:900; letter-spacing:-1px; line-height:1; font-variant-numeric:tabular-nums; }
+footer { flex:none; display:flex; justify-content:space-between; gap:8px; padding-top:6px; }
+footer button { min-width:72px; height:44px; font-size:26px; border-radius:12px; background:var(--we); }
+footer #filter { flex:1; font-size:16px; font-weight:600; }
+footer button:disabled { opacity:.35; }
 #year { flex:1; min-height:0; display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); column-gap:3px; }
 .month { display:flex; flex-direction:column; min-height:0; }
 .month h2 { font-size:9.5px; font-weight:800; text-align:center; padding-bottom:3px;
@@ -79,9 +82,11 @@ header button:disabled { opacity:.25; }
   border-bottom:1px solid var(--line); font-size:11px; font-variant-numeric:tabular-nums; }
 .day small { font-size:7px; color:var(--dim); }
 .day.we { background:var(--we); font-weight:700; }
+.day.more { box-shadow:inset 2px 0 var(--accent); }
 .day.today { background:var(--accent); color:#fff; font-weight:800; }
 .day.today small { color:#fff; }
 .bars { position:absolute; top:0; bottom:0; right:0; width:12px; pointer-events:none; }
+.bars.dense { width:18px; }
 .bar { position:absolute; border-radius:4px; overflow:hidden; color:#1d1a17; font-weight:800;
   display:flex; flex-direction:column; align-items:center; justify-content:center;
   line-height:1.1; border:.5px solid var(--bg); }
@@ -99,7 +104,7 @@ header button:disabled { opacity:.25; }
 .row input { width:22px; height:22px; accent-color:var(--accent); }
 @media (min-width:700px) {
   .day { font-size:12px; gap:4px; } .day small { font-size:9px; }
-  .month h2 { font-size:12px; } .bars { width:55%; }
+  .month h2 { font-size:12px; } .bars, .bars.dense { width:55%; }
 }
 `;
 
@@ -151,21 +156,37 @@ function page(DATA) {
   }
   const colorOf = ev => (cals.get(ev.c) || { color: "#888888" }).color;
 
-  // Répartit les barres d'un mois en couloirs, par groupe qui se chevauche.
+  // Répartit les barres d'un mois en 3 couloirs au plus, les plus longues
+  // d'abord. Celles qui n'ont pas de place gardent lane = -1.
+  const MAX_LANES = 3;
+  const overlap = (a, b) => a.from <= b.to && b.from <= a.to;
   function layout(items) {
-    items.sort((a, b) => a.from - b.from || b.to - a.to);
-    let group = [], ends = [], groupEnd = -Infinity;
-    const close = () => group.forEach(it => { it.lanes = ends.length; });
+    items.sort((a, b) => (b.to - b.from) - (a.to - a.from) || a.from - b.from);
+    const lanes = Array.from({ length: MAX_LANES }, () => []);
     for (const it of items) {
-      if (it.from > groupEnd) { close(); group = []; ends = []; }
-      let lane = ends.findIndex(end => end < it.from);
-      if (lane < 0) lane = ends.length;
-      ends[lane] = it.to;
-      it.lane = lane;
+      it.lane = lanes.findIndex(l => !l.some(o => overlap(o, it)));
+      if (it.lane >= 0) lanes[it.lane].push(it);
+    }
+    // Largeur commune à chaque groupe de barres qui se chevauchent.
+    const placed = items.filter(it => it.lane >= 0).sort((a, b) => a.from - b.from);
+    let group = [], end = -1;
+    const close = () => {
+      const n = Math.max(0, ...group.map(it => it.lane + 1));
+      for (const it of group) {
+        // S'étend vers la droite tant que la place est libre.
+        let to = it.lane + 1;
+        while (to < n && !lanes[to].some(o => overlap(o, it))) to++;
+        it.left = it.lane / n;
+        it.width = (to - it.lane) / n;
+      }
+    };
+    for (const it of placed) {
+      if (it.from > end) { close(); group = []; }
       group.push(it);
-      groupEnd = Math.max(groupEnd, it.to);
+      end = Math.max(end, it.to);
     }
     close();
+    return placed;
   }
 
   function render() {
@@ -193,23 +214,27 @@ function page(DATA) {
       const items = bars.filter(ev => ev.from < start + count && ev.to >= start).map(ev => ({
         ev, from: Math.max(ev.from, start) - start, to: Math.min(ev.to, start + count - 1) - start,
       }));
-      layout(items);
-      const layer = el("div", "bars");
+      const placed = layout(items);
+      // Trait rouge sur les jours dont une barre n'a pas pu être affichée.
+      for (const it of items) {
+        if (it.lane < 0) for (let d = it.from; d <= it.to; d++) days.children[d].classList.add("more");
+      }
+      const layer = el("div", "bars" + (placed.some(it => it.lane > 0) ? " dense" : ""));
       days.append(layer);
       col.append(days);
       root.append(col);
-      rowHeights.push([layer, items]);
+      rowHeights.push([layer, placed]);
     });
     // Second passage : les tailles réelles sont connues.
     for (const [layer, items] of rowHeights) {
       const row = layer.clientHeight / 31;
       const full = layer.clientWidth;
       for (const it of items) {
-        const width = full / it.lanes;
+        const width = full * it.width;
         const n = it.to - it.from + 1;
         const bar = el("div", "bar");
         bar.style.cssText = "top:" + it.from * row + "px;height:" + (n * row - 1) + "px;left:" +
-          it.lane * width + "px;width:" + width + "px;background:" + pastel(colorOf(it.ev));
+          it.left * full + "px;width:" + width + "px;background:" + pastel(colorOf(it.ev));
         const size = Math.max(5, Math.min(10, width * 0.8, row * 0.8));
         bar.style.fontSize = size + "px";
         const max = Math.max(1, Math.floor((n * row - 3) / (size * 1.1)));
@@ -296,11 +321,11 @@ function buildHTML(data) {
   return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>${CSS}</style></head><body>
-<header><h1 id="title"></h1>
-<button id="prev" aria-label="Année précédente">‹</button>
-<button id="next" aria-label="Année suivante">›</button>
-<button id="filter">Agendas</button></header>
+<header><h1 id="title"></h1></header>
 <main id="year"></main>
+<footer><button id="prev" aria-label="Année précédente">‹</button>
+<button id="filter">Agendas</button>
+<button id="next" aria-label="Année suivante">›</button></footer>
 <div id="back" hidden><div id="sheet"></div></div>
 <script>(${page.toString()})(${json});</script></body></html>`;
 }
