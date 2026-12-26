@@ -85,7 +85,7 @@ footer button:disabled { opacity:.35; }
 .day.more { box-shadow:inset 2px 0 var(--accent); }
 .day.today { background:var(--accent); color:#fff; font-weight:800; }
 .day.today small { color:#fff; }
-.bars { position:absolute; top:0; bottom:0; right:0; width:12px; pointer-events:none; }
+.bars { position:absolute; top:0; bottom:0; right:0; width:10px; pointer-events:none; }
 .bars.dense { width:15px; }
 .bar { position:absolute; border-radius:4px; overflow:hidden; color:#1d1a17; font-weight:800;
   display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -230,12 +230,14 @@ function page(DATA) {
       const row = layer.clientHeight / 31;
       const full = layer.clientWidth;
       for (const it of items) {
-        const width = full * it.width;
+        // Sur téléphone, barre fine calée à droite pour dégager les dates.
+        const room = full * it.width;
+        const width = innerWidth < 700 ? Math.min(room, 10) : room;
         const n = it.to - it.from + 1;
         const bar = el("div", "bar");
         bar.style.cssText = "top:" + it.from * row + "px;height:" + (n * row - 1) + "px;left:" +
-          it.left * full + "px;width:" + width + "px;background:" + pastel(colorOf(it.ev));
-        const size = Math.max(5, Math.min(10, width * 0.8, row * 0.8));
+          (it.left * full + room - width) + "px;width:" + width + "px;background:" + pastel(colorOf(it.ev));
+        const size = Math.max(4, Math.min(10, width * 0.8, row * 0.8));
         bar.style.fontSize = size + "px";
         const max = Math.max(1, Math.floor((n * row - 3) / (size * 1.1)));
         // Sous 4 px de large le texte serait illisible : couleur seule.
