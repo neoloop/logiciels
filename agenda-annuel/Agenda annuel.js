@@ -4,7 +4,8 @@
 
 // Agenda annuel : toute l'année sur un écran, à partir des agendas
 // configurés dans iOS (Google, Microsoft 365, iCloud...).
-// Lecture seule. Aucune donnée ne quitte le téléphone.
+// Le script n'envoie rien. Il ne modifie un agenda que par la fiche d'iOS,
+// quand on touche un évènement ou le bouton +.
 
 const YEARS_BEFORE = 1;
 const YEARS_AFTER = 2;
@@ -20,6 +21,11 @@ function loadSettings() {
   } catch (e) {
     return { hidden: [] };
   }
+}
+
+function saveSettings(settings) {
+  if (JSON.stringify(settings) === JSON.stringify(loadSettings())) return;
+  fm.writeString(settingsPath, JSON.stringify(settings));
 }
 
 // Ajoute à la table les évènements de la période (sans répétition).
@@ -52,6 +58,7 @@ async function loadData() {
     hidden: loadSettings().hidden,
     calendars: calendars.map(c => ({
       id: c.identifier, name: c.title, color: "#" + c.color.hex.replace("#", ""),
+      locked: c.allowsContentModifications === false,
     })),
     events: [...events.values()],
   };
@@ -77,7 +84,7 @@ h1 { font-size:36px; font-weight:900; letter-spacing:-1px; line-height:1; font-v
 #views button { flex:1; height:32px; border-radius:9px; font-size:14px; font-weight:600; color:var(--dim); }
 #views button[aria-pressed=true] { background:var(--bg); color:var(--fg); }
 footer { flex:none; display:flex; justify-content:space-between; gap:8px; padding-top:6px; }
-footer button { min-width:72px; height:44px; font-size:26px; border-radius:12px; background:var(--we); }
+footer button { min-width:64px; height:44px; font-size:26px; border-radius:12px; background:var(--we); }
 footer #filter { flex:1; font-size:16px; font-weight:600; }
 footer button:disabled { opacity:.35; }
 #year { flex:1; min-height:0; display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); column-gap:3px; }
@@ -111,6 +118,8 @@ footer button:disabled { opacity:.35; }
 .row i { flex:none; width:12px; height:12px; border-radius:4px; }
 .row div { flex:1; min-width:0; }
 .row small { display:block; color:var(--dim); font-size:13px; }
+.row b { flex:none; color:var(--dim); font-size:22px; font-weight:400; }
+.row.edit { cursor:pointer; }
 .row input { width:22px; height:22px; accent-color:var(--accent); }
 @media (min-width:700px) {
   .day { font-size:12px; gap:4px; } .day small { font-size:9px; }
@@ -157,11 +166,21 @@ function page(DATA) {
     return n;
   };
   const hidden = new Set(DATA.hidden);
-  const cals = new Map(DATA.calendars.map(c => [c.id, c]));
+  let cals;
   // Vue affichée, en nombre de mois : 12 (année), 3 (trimestre) ou 1.
-  let view = 12;
-  let year = DATA.year;
-  let month = new Date().getMonth();
+  let { view, year, month } = DATA.state || { view: 12, year: DATA.year, month: new Date().getMonth() };
+
+  // Messages vers Scriptable, qui les attend avec nextMessages().
+  const queue = [];
+  let waiting = null;
+  function flush() {
+    if (!waiting || !queue.length) return;
+    const done = waiting;
+    waiting = null;
+    done(JSON.stringify(queue.splice(0)));
+  }
+  const send = message => { queue.push(message); flush(); };
+  window.nextMessages = done => { waiting = done; flush(); };
 
   // Numéro de jour indépendant des changements d'heure.
   const dayNo = (y, m, d) => Date.UTC(y, m, d) / DAY_MS;
@@ -169,11 +188,14 @@ function page(DATA) {
     const d = new Date(ms);
     return dayNo(d.getFullYear(), d.getMonth(), d.getDate());
   };
-  for (const ev of DATA.events) {
-    ev.from = dayOf(ev.s);
-    // Une fin à minuit pile n'occupe pas le jour suivant.
-    ev.to = Math.max(ev.from, dayOf(ev.e - 1));
-    ev.bar = ev.a || ev.e - ev.s >= DAY_MS;
+  function prepare() {
+    cals = new Map(DATA.calendars.map(c => [c.id, c]));
+    for (const ev of DATA.events) {
+      ev.from = dayOf(ev.s);
+      // Une fin à minuit pile n'occupe pas le jour suivant.
+      ev.to = Math.max(ev.from, dayOf(ev.e - 1));
+      ev.bar = ev.a || ev.e - ev.s >= DAY_MS;
+    }
   }
 
   // Évènements affichés, sans doublon entre deux agendas.
@@ -327,6 +349,7 @@ function page(DATA) {
       root.scrollTop = keep ? scroll
         : cell ? cell.offsetTop + cell.offsetHeight / 2 - root.clientHeight / 2 : 0;
     }
+    send({ state: { hidden: [...hidden], view, year, month } });
   }
 
   function openSheet(title, nodes) {
@@ -361,9 +384,37 @@ function page(DATA) {
                   : short(ev.s) + " " + time(ev.s) + " → " + short(ev.e) + " " + time(ev.e))
           : ev.a ? "Toute la journée" : time(ev.s) + " – " + time(ev.e);
         const cal = cals.get(ev.c);
-        return row("div", colorOf(ev), ev.t, when + (cal ? " · " + cal.name : ""));
+        const locked = !cal || cal.locked;
+        const r = row("div", colorOf(ev), ev.t,
+          when + (cal ? " · " + cal.name : "") + (locked ? " · lecture seule" : ""));
+        if (!locked) {
+          r.classList.add("edit");
+          r.setAttribute("role", "button");
+          r.append(el("b", "", "›"));
+          r.onclick = () => edit({ t: ev.t, s: ev.s, e: ev.e, a: ev.a, c: ev.c });
+        }
+        return r;
       }) : [el("p", "", "Rien de prévu.")]);
   }
+
+  // Demande la fiche d'iOS : event à modifier, ou null pour en créer un.
+  let busy = false;
+  function edit(event) {
+    openSheet("Ouverture de la fiche…", [el("p", "",
+      "Si rien ne s'ouvre, touchez la croix ✕ en haut à gauche : la fiche s'ouvrira, puis le calendrier reviendra ici.")]);
+    if (busy) return;
+    busy = true;
+    send({ edit: event });
+  }
+  // Appelée par Scriptable une fois la fiche fermée.
+  window.refresh = data => {
+    busy = false;
+    DATA.calendars = data.calendars;
+    DATA.events = data.events;
+    prepare();
+    $("back").hidden = true;
+    render(true);
+  };
 
   function showFilter() {
     openSheet("Agendas affichés", DATA.calendars.length ? DATA.calendars.map(c => {
@@ -408,10 +459,10 @@ function page(DATA) {
   $("prev").onclick = () => go(-1);
   $("next").onclick = () => go(1);
   $("filter").onclick = showFilter;
+  $("add").onclick = () => edit(null);
   $("back").onclick = e => { if (e.target === $("back")) $("back").hidden = true; };
   window.addEventListener("resize", () => render(true));
-  // Relu par Scriptable à la fermeture.
-  window.getHidden = () => JSON.stringify([...hidden]);
+  prepare();
   render();
   if (!DATA.calendars.length) showFilter();
 }
@@ -427,6 +478,7 @@ function buildHTML(data) {
 <nav id="views"><button data-view="12">Année</button><button data-view="3">3 mois</button><button data-view="1">Mois</button></nav>
 <footer><button id="prev" aria-label="Année précédente">‹</button>
 <button id="filter">Agendas</button>
+<button id="add" aria-label="Nouvel évènement">+</button>
 <button id="next" aria-label="Année suivante">›</button></footer>
 <div id="back" hidden><div id="sheet"></div></div>
 <script>(${page.toString()})(${json});</script></body></html>`;
@@ -569,30 +621,90 @@ async function buildWidget(family) {
   return widget;
 }
 
+// ---- Modification par la fiche d'iOS ----
+
+// Renvoie de quoi ouvrir la fiche, ou null si l'évènement n'existe plus.
+async function findEditor(item) {
+  if (!item) return () => CalendarEvent.presentCreate();
+  const calendars = (await Calendar.forEvents()).filter(c => c.identifier === item.c);
+  if (!calendars.length) return null;
+  const found = await CalendarEvent.between(new Date(item.s - 1000), new Date(item.e + 1000), calendars);
+  const event = found.find(ev => (ev.title || "(sans titre)") === item.t && ev.isAllDay === item.a &&
+    ev.startDate.getTime() === item.s && ev.endDate.getTime() === item.e);
+  return event ? () => event.presentEdit() : null;
+}
+
+// Vrai si la fiche a pu s'ouvrir. iOS peut signaler une annulation par une
+// erreur : seule une erreur immédiate veut dire que rien ne s'est affiché.
+async function openEditor(editor) {
+  const start = Date.now();
+  try {
+    await editor();
+    return true;
+  } catch (e) {
+    console.log("Fiche : " + e);
+    return Date.now() - start > 1000;
+  }
+}
+
+// Affiche le calendrier jusqu'à sa fermeture. Renvoie la position et,
+// si la fiche n'a pas pu s'ouvrir par-dessus, ce qui reste à ouvrir.
+async function showCalendar(data) {
+  const result = { state: data.state, editor: null };
+  const view = new WebView();
+  await view.loadHTML(buildHTML(data));
+  let open = true;
+
+  const listen = async () => {
+    while (open) {
+      const messages = JSON.parse(await view.evaluateJavaScript("nextMessages(completion)", true));
+      for (const message of messages) {
+        if (message.state) {
+          result.state = message.state;
+          saveSettings({ hidden: message.state.hidden });
+          continue;
+        }
+        const editor = await findEditor(message.edit);
+        if (editor) {
+          result.editor = editor;
+          // En cas d'échec, la page invite à fermer : la fiche s'ouvrira après.
+          if (!await openEditor(editor)) return;
+          result.editor = null;
+        }
+        if (!open) return;
+        const fresh = JSON.stringify(await loadData());
+        await view.evaluateJavaScript("refresh(" + fresh + "); 0");
+      }
+    }
+  };
+  listen().catch(e => { if (open) console.error(String(e)); });
+
+  await view.present(true); // rend la main à la fermeture
+  open = false;
+  return result;
+}
+
 async function main() {
   if (config.runsInWidget) {
     Script.setWidget(await buildWidget(config.widgetFamily));
     return;
   }
-  let data;
   try {
-    data = await loadData();
+    let state = null;
+    while (true) {
+      const data = await loadData();
+      data.state = state;
+      const result = await showCalendar(data);
+      if (!result.editor) return;
+      state = result.state;
+      await openEditor(result.editor);
+    }
   } catch (e) {
     const alert = new Alert();
     alert.title = "Impossible de lire les agendas";
     alert.message = "Autorisez l'accès complet dans Réglages > Confidentialité et sécurité > Calendriers > Scriptable.\n\n" + e;
     alert.addCancelAction("OK");
     await alert.present();
-    return;
-  }
-  const view = new WebView();
-  await view.loadHTML(buildHTML(data));
-  await view.present(true); // rend la main à la fermeture
-  try {
-    const hidden = JSON.parse(await view.evaluateJavaScript("getHidden()"));
-    fm.writeString(settingsPath, JSON.stringify({ hidden }));
-  } catch (e) {
-    console.error("Choix des agendas non enregistré : " + e);
   }
 }
 

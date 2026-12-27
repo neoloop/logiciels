@@ -1,7 +1,7 @@
 # Agenda annuel
 
 Toute l'année sur un écran d'iPhone, à partir des agendas déjà configurés dans iOS
-(Google, Microsoft 365, iCloud…). Lecture seule, aucune donnée ne quitte le téléphone.
+(Google, Microsoft 365, iCloud…). Le script n'envoie aucune donnée ; les modifications passent par la fiche d'évènement d'iOS.
 
 ## Installation
 
@@ -20,6 +20,9 @@ Toute l'année sur un écran d'iPhone, à partir des agendas déjà configurés 
   (de l'an dernier à dans deux ans). Glisser le doigt fait de même en vue 3 mois et Mois.
 - **Agendas** : choisir les agendas affichés.
 - **Toucher un jour** : voir tous ses évènements, y compris les rendez-vous à heure fixe.
+  Toucher ensuite un évènement ouvre la fiche d'iOS pour le modifier ou le supprimer
+  (sauf agendas en lecture seule). La modification est réelle et synchronisée avec le compte.
+- **+** : créer un évènement.
 
 Les barres montrent les évènements sur toute la journée ou d'au moins 24 h.
 Trois barres au plus s'affichent côte à côte, les plus longues d'abord ; un trait rouge
