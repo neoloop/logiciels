@@ -15,7 +15,9 @@ Toute l'année sur un écran d'iPhone, à partir des agendas déjà configurés 
 
 ## Utilisation
 
-- **‹ ›** : changer d'année (de l'an dernier à dans deux ans).
+- **Année | 3 mois | Mois** : changer de vue. Toucher le nom d'un mois ouvre ce mois.
+- **‹ ›** : reculer ou avancer d'un an, d'un trimestre ou d'un mois selon la vue
+  (de l'an dernier à dans deux ans). Glisser le doigt fait de même en vue 3 mois et Mois.
 - **Agendas** : choisir les agendas affichés.
 - **Toucher un jour** : voir tous ses évènements, y compris les rendez-vous à heure fixe.
 

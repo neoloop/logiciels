@@ -73,6 +73,9 @@ button { font:inherit; color:inherit; background:none; border:0; }
 header { flex:none; height:110px; padding-bottom:18px; display:flex; align-items:flex-end; justify-content:center; }
 @media (orientation:landscape) { header { height:64px; padding-bottom:8px; } }
 h1 { font-size:36px; font-weight:900; letter-spacing:-1px; line-height:1; font-variant-numeric:tabular-nums; }
+#views { flex:none; display:flex; gap:3px; margin-top:6px; padding:3px; border-radius:12px; background:var(--we); }
+#views button { flex:1; height:32px; border-radius:9px; font-size:14px; font-weight:600; color:var(--dim); }
+#views button[aria-pressed=true] { background:var(--bg); color:var(--fg); }
 footer { flex:none; display:flex; justify-content:space-between; gap:8px; padding-top:6px; }
 footer button { min-width:72px; height:44px; font-size:26px; border-radius:12px; background:var(--we); }
 footer #filter { flex:1; font-size:16px; font-weight:600; }
@@ -81,6 +84,9 @@ footer button:disabled { opacity:.35; }
 .month { display:flex; flex-direction:column; min-height:0; }
 .month h2 { font-size:9.5px; font-weight:800; text-align:center; padding-bottom:3px;
   border-bottom:2px solid var(--fg); margin-bottom:2px; }
+.month h2 { position:relative; cursor:pointer; }
+/* Zone de toucher plus grande que le nom du mois. */
+.month h2::after { content:""; position:absolute; inset:-16px 0 -2px; }
 .days { position:relative; flex:1; min-height:0; display:grid; grid-template-rows:repeat(31, minmax(0,1fr)); }
 .day { display:flex; align-items:center; gap:1px; padding:0 0 0 1px; min-height:0; overflow:hidden;
   border-bottom:1px solid var(--line); font-size:11px; font-variant-numeric:tabular-nums; }
@@ -110,6 +116,32 @@ footer button:disabled { opacity:.35; }
   .day { font-size:12px; gap:4px; } .day small { font-size:9px; }
   .month h2 { font-size:12px; } .bars, .bars.dense { width:55%; }
 }
+/* Vues 3 mois et Mois : titres à l'horizontale. */
+#year.wide { column-gap:6px; }
+#year.v3 { grid-template-columns:repeat(3, minmax(0,1fr)); }
+#year.v1 { grid-template-columns:minmax(0,1fr); overflow-y:auto; -webkit-overflow-scrolling:touch; }
+.v3 .month h2 { font-size:15px; text-align:left; padding-left:2px; }
+.v1 .month { display:block; }
+.v1 .month h2 { display:none; }
+.v1 .days { grid-template-rows:none; grid-auto-rows:40px; }
+.wide .day { font-size:13px; gap:3px; }
+.wide .day span { min-width:19px; text-align:center; }
+.wide .day small { font-size:9px; }
+.v1 .day { font-size:18px; gap:8px; }
+.v1 .day span { min-width:30px; line-height:30px; }
+.v1 .day small { font-size:13px; }
+.wide .day.today, .wide .day.today small { color:inherit; }
+.wide .day.today { background:none; }
+.wide .day.today.we { background:var(--we); }
+.wide .day.today span { background:var(--accent); color:#fff; border-radius:99px; }
+.v3 .bars, .v3 .bars.dense { left:34px; width:auto; }
+.v1 .bars, .v1 .bars.dense { left:62px; width:auto; }
+.wide .bar { display:block; padding:2px; font-weight:600; font-size:10px; line-height:13px; border-width:1px; }
+.v1 .bar { padding:3px 10px; font-size:15px; line-height:18px; border-radius:9px; }
+.bar p { overflow:hidden; overflow-wrap:anywhere; -webkit-hyphens:auto; hyphens:auto;
+  display:-webkit-box; -webkit-box-orient:vertical; }
+.bar p.one { display:block; white-space:nowrap; text-overflow:ellipsis; }
+.bar small { display:block; font-size:.8em; font-weight:500; opacity:.75; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 `;
 
 // Exécutée dans la page web, pas dans Scriptable : ne dépend que de DATA.
@@ -126,7 +158,10 @@ function page(DATA) {
   };
   const hidden = new Set(DATA.hidden);
   const cals = new Map(DATA.calendars.map(c => [c.id, c]));
+  // Vue affichée, en nombre de mois : 12 (année), 3 (trimestre) ou 1.
+  let view = 12;
   let year = DATA.year;
+  let month = new Date().getMonth();
 
   // Numéro de jour indépendant des changements d'heure.
   const dayNo = (y, m, d) => Date.UTC(y, m, d) / DAY_MS;
@@ -193,25 +228,58 @@ function page(DATA) {
     return placed;
   }
 
-  function render() {
-    $("title").textContent = year;
-    $("prev").disabled = year <= DATA.first;
-    $("next").disabled = year >= DATA.last;
+  // Titre à l'horizontale, sur autant de lignes que la barre en contient.
+  function fillWide(bar, ev, height, width) {
+    const line = view === 1 ? 18 : 13;
+    const inner = height - (view === 1 ? 8 : 6);
+    const sub = ev.to > ev.from && width > 80 && inner >= line * 1.8;
+    const lines = Math.max(1, Math.floor((sub ? inner - line * 0.9 : inner) / line));
+    const title = el("p", lines > 1 ? "" : "one", ev.t);
+    if (lines > 1) title.style.webkitLineClamp = lines;
+    bar.append(title);
+    if (sub) {
+      const d = ms => new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+      bar.append(el("small", "", d(ev.s) + " → " + d(ev.e - 1)));
+    } else if (lines === 1) {
+      // Une seule ligne : centrée en hauteur.
+      title.style.lineHeight = inner + "px";
+    }
+  }
+
+  // keep : garde la position de défilement (filtre, rotation).
+  function render(keep) {
     const root = $("year");
+    const scroll = root.scrollTop;
+    const monthName = new Date(year, month, 1).toLocaleDateString("fr-FR", { month: "long" });
+    $("title").textContent = view === 1
+      ? monthName[0].toUpperCase() + monthName.slice(1) + " " + year : year;
+    $("title").style.fontSize = view === 1 ? "26px" : "";
+    $("prev").disabled = !target(-1);
+    $("next").disabled = !target(1);
+    const unit = { 12: ["Année précédente", "Année suivante"], 3: ["Trimestre précédent", "Trimestre suivant"],
+      1: ["Mois précédent", "Mois suivant"] }[view];
+    $("prev").setAttribute("aria-label", unit[0]);
+    $("next").setAttribute("aria-label", unit[1]);
+    for (const b of $("views").children) b.setAttribute("aria-pressed", String(+b.dataset.view === view));
+    root.className = view === 12 ? "" : "wide v" + view;
     root.textContent = "";
     const bars = visible().filter(ev => ev.bar);
     const today = dayOf(Date.now());
     const rowHeights = [];
-    MONTHS.forEach((name, m) => {
+    const firstMonth = Math.floor(month / view) * view;
+    for (let m = firstMonth; m < firstMonth + view; m++) {
       const col = el("section", "month");
-      col.append(el("h2", "", name));
+      const head = el("h2", "", MONTHS[m]);
+      head.setAttribute("role", "button");
+      head.onclick = () => { month = m; view = 1; render(); };
+      col.append(head);
       const days = el("div", "days");
       const start = dayNo(year, m, 1);
       const count = new Date(year, m + 1, 0).getDate();
       for (let d = 1; d <= count; d++) {
         const wd = new Date(year, m, d).getDay();
-        const cell = el("div", "day" + (wd % 6 ? "" : " we") + (start + d - 1 === today ? " today" : ""), d);
-        cell.append(el("small", "", LETTERS[wd]));
+        const cell = el("div", "day" + (wd % 6 ? "" : " we") + (start + d - 1 === today ? " today" : ""));
+        cell.append(el("span", "", d), el("small", "", LETTERS[wd]));
         cell.onclick = () => showDay(m, d);
         days.append(cell);
       }
@@ -227,20 +295,22 @@ function page(DATA) {
       days.append(layer);
       col.append(days);
       root.append(col);
-      rowHeights.push([layer, placed]);
-    });
+      rowHeights.push([layer, placed, view === 1 ? count : 31]);
+    }
     // Second passage : les tailles réelles sont connues.
-    for (const [layer, items] of rowHeights) {
-      const row = layer.clientHeight / 31;
+    for (const [layer, items, rows] of rowHeights) {
+      const row = layer.clientHeight / rows;
       const full = layer.clientWidth;
       for (const it of items) {
         // Sur téléphone, barre fine calée à droite pour dégager les dates.
         const room = full * it.width;
-        const width = innerWidth < 700 ? Math.min(room, 10) : room;
+        const width = view === 12 && innerWidth < 700 ? Math.min(room, 10) : room;
         const n = it.to - it.from + 1;
         const bar = el("div", "bar");
         bar.style.cssText = "top:" + it.from * row + "px;height:" + (n * row - 1) + "px;left:" +
           (it.left * full + room - width) + "px;width:" + width + "px;background:" + pastel(colorOf(it.ev));
+        layer.append(bar);
+        if (view !== 12) { fillWide(bar, it.ev, n * row - 1, width); continue; }
         const size = Math.max(4, Math.min(10, width * 0.8, row * 0.8));
         bar.style.fontSize = size + "px";
         const max = Math.max(1, Math.floor((n * row - 3) / (size * 1.1)));
@@ -250,8 +320,12 @@ function page(DATA) {
             bar.append(el("span", "", ch === " " ? "\u00a0" : ch));
           }
         }
-        layer.append(bar);
       }
+    }
+    if (view === 1) {
+      const cell = root.querySelector(".today");
+      root.scrollTop = keep ? scroll
+        : cell ? cell.offsetTop + cell.offsetHeight / 2 - root.clientHeight / 2 : 0;
     }
   }
 
@@ -299,22 +373,43 @@ function page(DATA) {
       box.checked = !hidden.has(c.id);
       box.onchange = () => {
         if (box.checked) hidden.delete(c.id); else hidden.add(c.id);
-        render();
+        render(true);
       };
       r.append(box);
       return r;
     }) : [el("p", "", "Aucun agenda trouvé. Ajoutez vos comptes dans Réglages > Apps > Calendrier > Comptes, puis relancez le script.")]);
   }
 
+  // Position après un pas dans la vue courante, ou null hors des données.
+  function target(step) {
+    const n = year * 12 + month + step * view;
+    const y = Math.floor(n / 12);
+    return y < DATA.first || y > DATA.last ? null : [y, n % 12];
+  }
   const go = step => {
-    const y = year + step;
-    if (y >= DATA.first && y <= DATA.last) { year = y; render(); }
+    const t = target(step);
+    if (t) { [year, month] = t; render(); }
   };
+  for (const b of $("views").children) {
+    b.onclick = () => { view = +b.dataset.view; render(); };
+  }
+  // Glisser à gauche ou à droite, dans les vues 3 mois et Mois.
+  let touch = null;
+  $("year").addEventListener("touchstart", e => {
+    touch = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null;
+  }, { passive: true });
+  $("year").addEventListener("touchend", e => {
+    if (!touch || view === 12) return;
+    const dx = e.changedTouches[0].clientX - touch[0];
+    const dy = e.changedTouches[0].clientY - touch[1];
+    touch = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  }, { passive: true });
   $("prev").onclick = () => go(-1);
   $("next").onclick = () => go(1);
   $("filter").onclick = showFilter;
   $("back").onclick = e => { if (e.target === $("back")) $("back").hidden = true; };
-  window.addEventListener("resize", render);
+  window.addEventListener("resize", () => render(true));
   // Relu par Scriptable à la fermeture.
   window.getHidden = () => JSON.stringify([...hidden]);
   render();
@@ -329,6 +424,7 @@ function buildHTML(data) {
 <style>${CSS}</style></head><body>
 <header><h1 id="title"></h1></header>
 <main id="year"></main>
+<nav id="views"><button data-view="12">Année</button><button data-view="3">3 mois</button><button data-view="1">Mois</button></nav>
 <footer><button id="prev" aria-label="Année précédente">‹</button>
 <button id="filter">Agendas</button>
 <button id="next" aria-label="Année suivante">›</button></footer>
