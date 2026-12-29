@@ -1,0 +1,46 @@
+name: Coach rameur
+on:
+  push:
+    paths: ["coach-rameur/**", ".github/workflows/coach-rameur.yml"]
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: coach-rameur
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests du moteur
+        run: swift test
+      - name: Compilation pour iPhone (sans signature)
+        run: |
+          set -o pipefail
+          xcodebuild -project CoachRameur.xcodeproj -target CoachRameur -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/.build/ios" build 2>&1 | tee sortie.txt \
+            | grep -E "error:|warning:|BUILD" || true
+          grep -E "\.swift:[0-9]+.*error:" sortie.txt | sort -u | head -9 | sed -E 's/^.*coach-rameur\/([^:]+):([0-9]+):[0-9]+: error: (.*)$/::error file=coach-rameur\/\1,line=\2::\3/' || true
+          grep -q "BUILD SUCCEEDED" sortie.txt
+      - name: Démo dans le simulateur
+        run: |
+          xcodebuild -project CoachRameur.xcodeproj -target CoachRameur -configuration Debug -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/.build/sim" -quiet build
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'].startswith('iPhone 1')][-1])")
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" .build/sim/Debug-iphonesimulator/CoachRameur.app
+          mkdir -p captures
+          xcrun simctl launch "$id" fr.neoloop.coachrameur; sleep 12
+          xcrun simctl io "$id" screenshot captures/accueil.png
+          xcrun simctl terminate "$id" fr.neoloop.coachrameur
+          xcrun simctl launch "$id" fr.neoloop.coachrameur -demo; sleep 16
+          xcrun simctl io "$id" screenshot captures/direct.png
+          sleep 65
+          xcrun simctl io "$id" screenshot captures/bilan.png
+          # Échoue si l'application s'est arrêtée en route.
+          xcrun simctl terminate "$id" fr.neoloop.coachrameur
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures
+          path: coach-rameur/captures
