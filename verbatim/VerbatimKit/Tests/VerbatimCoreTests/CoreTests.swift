@@ -120,6 +120,17 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testNewSummaryKeepsCheckedTasks() {
+        var old = sample().summary!
+        old.actions[0].done = true
+        var new = sample().summary!
+        new.actions.append(ActionItem(task: "prévenir le client"))
+        new.keepProgress(from: old)
+        XCTAssertEqual(new.actions[0].id, old.actions[0].id)
+        XCTAssertEqual(new.actions.map(\.done), [true, false])
+        XCTAssertNotEqual(new.actions[1].id, old.actions[0].id)
+    }
+
     func testCallDetector() {
         var d = CallDetector()
         XCTAssertNil(d.update(bundleIDsUsingMic: ["us.zoom.xos"]))

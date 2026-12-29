@@ -32,6 +32,7 @@ final class AppModel {
     private var worker: Task<Void, Never>?
     private var pendingSaves: [UUID: Task<Void, Never>] = [:]
     private var isDemo = false
+    private var hasLaunched = false
     private(set) var startedByCall = false
 
     private var store: RecordingStore { RecordingStore(root: settings.libraryURL) }
@@ -41,6 +42,9 @@ final class AppModel {
     var isBusy: Bool { phase != .idle }
 
     func launch() async {
+        // Sur Mac, rouvrir la fenêtre rappelle cette fonction.
+        guard !hasLaunched else { return }
+        hasLaunched = true
         #if DEBUG
         if CommandLine.arguments.contains("-demo") {
             isDemo = true
@@ -244,8 +248,14 @@ final class AppModel {
         guard worker == nil else { return }
         worker = Task {
             #if os(iOS)
-            let background = UIApplication.shared.beginBackgroundTask()
-            defer { UIApplication.shared.endBackgroundTask(background) }
+            // Au-delà du délai accordé par iOS, le travail reprend au retour dans l'app.
+            var background = UIBackgroundTaskIdentifier.invalid
+            func endBackground() {
+                UIApplication.shared.endBackgroundTask(background)
+                background = .invalid
+            }
+            background = UIApplication.shared.beginBackgroundTask { endBackground() }
+            defer { if background != .invalid { endBackground() } }
             #endif
             while !queue.isEmpty {
                 let job = queue.removeFirst()
@@ -278,6 +288,8 @@ final class AppModel {
         do {
             let summary = try await summarize(current)
             update(id) {
+                var summary = summary
+                summary.keepProgress(from: $0.summary)
                 $0.summary = summary
                 $0.failure = nil
                 if !$0.titleIsCustom && !summary.title.isEmpty { $0.title = summary.title }

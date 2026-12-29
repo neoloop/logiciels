@@ -2,6 +2,9 @@ name: Verbatim
 on:
   push:
     paths: ["verbatim/**", ".github/workflows/verbatim.yml"]
+concurrency:
+  group: verbatim-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

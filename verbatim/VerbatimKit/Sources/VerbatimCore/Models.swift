@@ -56,6 +56,17 @@ public struct Summary: Codable, Hashable, Sendable {
         self.title = title; self.overview = overview; self.sections = sections
         self.actions = actions; self.engine = engine
     }
+
+    /// Après un nouveau résumé, une tâche au texte inchangé garde son identité et sa case cochée.
+    public mutating func keepProgress(from old: Summary?) {
+        var previous = old?.actions ?? []
+        for index in actions.indices {
+            guard let match = previous.firstIndex(where: { $0.task.foldedForSearch == actions[index].task.foldedForSearch }) else { continue }
+            actions[index].id = previous[match].id
+            actions[index].done = previous[match].done
+            previous.remove(at: match)
+        }
+    }
 }
 
 public enum SummaryTemplate: String, Codable, CaseIterable, Identifiable, Sendable {
