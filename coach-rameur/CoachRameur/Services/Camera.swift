@@ -25,8 +25,9 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         sortie.alwaysDiscardsLateVideoFrames = true
         sortie.setSampleBufferDelegate(self, queue: file)
         // Avant d'abord (on se voit), puis arrière, puis ultra grand-angle si l'on manque de recul.
-        objectifs = [(.builtInWideAngleCamera, .front), (.builtInWideAngleCamera, .back), (.builtInUltraWideCamera, .back)]
-            .compactMap { AVCaptureDevice.default($0.0, for: .video, position: $0.1) }
+        let choix: [(AVCaptureDevice.DeviceType, AVCaptureDevice.Position)] = [
+            (.builtInWideAngleCamera, .front), (.builtInWideAngleCamera, .back), (.builtInUltraWideCamera, .back)]
+        objectifs = choix.compactMap { AVCaptureDevice.default($0.0, for: .video, position: $0.1) }
     }
 
     var plusieursObjectifs: Bool { objectifs.count > 1 }
