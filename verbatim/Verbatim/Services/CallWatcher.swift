@@ -57,7 +57,7 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == "record" else { return }
         let app = response.notification.request.content.userInfo["app"] as? String ?? ""
-        await MainActor.run { Task { await self.model.start(call: true, title: "Appel \(app)", automatic: true) } }
+        _ = await MainActor.run { Task { await self.model.start(call: true, title: "Appel \(app)", automatic: true) } }
     }
 }
 #endif

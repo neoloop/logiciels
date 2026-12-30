@@ -23,11 +23,12 @@ jobs:
       - run: xcodebuild -project verbatim/Verbatim.xcodeproj -scheme Verbatim -destination 'generic/platform=macOS' -derivedDataPath build build | grep -E "error|warning:|BUILD"
       - name: L'app démarre et reste ouverte
         run: |
-          build/Build/Products/Debug/Verbatim.app/Contents/MacOS/Verbatim -demo -open -tab Carte & pid=$!
+          build/Build/Products/Debug/Verbatim.app/Contents/MacOS/Verbatim -demo -open -tab Carte -png "$PWD/carte.png" & pid=$!
           sleep 10; screencapture -x mac.png || true
           kill -0 $pid && kill $pid
+          test -s carte.png
       - uses: actions/upload-artifact@v4
-        with: { name: capture-mac, path: mac.png, if-no-files-found: warn }
+        with: { name: capture-mac, path: "*.png", if-no-files-found: warn }
   iphone:
     runs-on: macos-26
     timeout-minutes: 30

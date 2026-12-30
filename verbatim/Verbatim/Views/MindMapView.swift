@@ -4,16 +4,19 @@ import VerbatimCore
 
 struct MindMapTab: View {
     let recording: Recording
-    @State private var zoom = 1.0
+    @State private var zoom = 0.0
     @GestureState private var pinch = 1.0
 
     var body: some View {
         if let root = MindMap.build(recording) {
             GeometryReader { proxy in
                 ScrollView([.horizontal, .vertical]) {
-                    MindMapView(root: root, scale: min(2, max(0.4, zoom * pinch)), twoSided: proxy.size.width > 700)
+                    MindMapView(root: root, scale: min(2, max(0.4, zoom * pinch)), twoSided: proxy.size.width > 600)
                         .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
                 }
+                .defaultScrollAnchor(proxy.size.width > 600 ? .center : .leading)
+                // Largeur approximative d'une carte complète : ajuster, sans devenir illisible.
+                .onAppear { if zoom == 0 { zoom = min(1, max(0.65, proxy.size.width / 1100)) } }
             }
             .simultaneousGesture(MagnifyGesture()
                 .updating($pinch) { value, state, _ in state = value.magnification }
@@ -52,6 +55,26 @@ struct MindMapImage: Transferable {
         guard CGImageDestinationFinalize(target) else { throw CocoaError(.fileWriteUnknown) }
         return data as Data
     }
+}
+
+/// Le cadre épouse son texte, jusqu'à une largeur maximale, quelle que soit la place proposée par les piles.
+private struct NodeLayout: Layout {
+    let limit: Double
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let ideal = text.sizeThatFits(.unspecified)
+        return ideal.width <= limit ? ideal : text.sizeThatFits(ProposedViewSize(width: limit, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+private struct NodeWidth: ViewModifier {
+    let limit: Double
+    func body(content: Content) -> some View { NodeLayout(limit: limit) { content } }
 }
 
 private struct NodeBounds: PreferenceKey {
@@ -113,9 +136,8 @@ struct MindMapView: View {
             .font(.system(size: (depth == 0 ? 18 : depth == 1 ? 15 : 13) * scale, weight: depth < 2 ? .semibold : .regular))
             .foregroundStyle(depth == 0 ? .white : .primary)
             .multilineTextAlignment(depth == 0 ? .center : .leading)
-            .frame(maxWidth: (depth == 0 ? 170 : 210) * scale)
-            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12 * scale).padding(.vertical, 7 * scale)
+            .modifier(NodeWidth(limit: (depth == 0 ? 200 : 240) * scale))
             .background(depth == 0 ? color : color.opacity(depth == 1 ? 0.24 : 0.1), in: .rect(cornerRadius: 10 * scale))
             .anchorPreference(key: NodeBounds.self, value: .bounds) { [node.id: $0] }
     }

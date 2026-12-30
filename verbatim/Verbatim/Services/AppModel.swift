@@ -50,6 +50,10 @@ final class AppModel {
             isDemo = true
             recordings = [Demo.recording]
             if CommandLine.arguments.contains("-open") { selection = Demo.recording.id }
+            if let index = CommandLine.arguments.firstIndex(of: "-png"), index + 1 < CommandLine.arguments.count,
+               let map = MindMap.build(Demo.recording) {
+                try? MindMapImage(root: map).png().write(to: URL(filePath: CommandLine.arguments[index + 1]))
+            }
             return
         }
         #endif

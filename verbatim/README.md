@@ -17,6 +17,7 @@ Enregistreur de réunions pour iPhone et Mac : transcription sur l'appareil, com
 
 - **Reconnaître les voix.** Pour un appel sur Mac, elle distingue « Moi » et « Interlocuteurs ». Pour une réunion autour d'une table, vous attribuez les passages à la main.
 - **Enregistrer un appel téléphonique ou Teams sur l'iPhone** : iOS l'interdit aux apps. Pendant un appel téléphonique, l'enregistrement est suspendu.
+- **Tout ce que fait MacParsley** : pas d'infographie, de reconnaissance automatique des voix, de connexion directe à Plaud ni de serveur MCP.
 - **Se connecter au boîtier Plaud** : seuls les fichiers audio exportés sont repris.
 
 ## Installer
