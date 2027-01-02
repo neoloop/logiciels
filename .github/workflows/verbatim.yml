@@ -23,10 +23,12 @@ jobs:
       - run: xcodebuild -project verbatim/Verbatim.xcodeproj -scheme Verbatim -destination 'generic/platform=macOS' -derivedDataPath build build | grep -E "error|warning:|BUILD"
       - name: L'app démarre et reste ouverte
         run: |
-          build/Build/Products/Debug/Verbatim.app/Contents/MacOS/Verbatim -demo -open -tab Carte -png "$PWD/carte.png" & pid=$!
+          build/Build/Products/Debug/Verbatim.app/Contents/MacOS/Verbatim -demo -coller -png "$PWD/carte.png" & pid=$!
           sleep 10; screencapture -x mac.png || true
           kill -0 $pid && kill $pid
           test -s carte.png
+      - name: Aperçu dans le journal
+        run: for f in mac.png; do sips -Z 1000 -s format jpeg -s formatOptions 60 $f --out a.jpg >/dev/null; echo "IMG $(basename $f .png) $(base64 -i a.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         with: { name: capture-mac, path: "*.png", if-no-files-found: warn }
   iphone:
@@ -47,5 +49,9 @@ jobs:
           done
           xcrun simctl launch --terminate-running-process $id org.neoloop.verbatim -demo
           sleep 6; xcrun simctl io $id screenshot captures/Liste.png
+          xcrun simctl launch --terminate-running-process $id org.neoloop.verbatim -demo -coller
+          sleep 6; xcrun simctl io $id screenshot captures/Coller.png
+      - name: Aperçu dans le journal
+        run: for f in captures/Coller.png captures/Liste.png; do sips -Z 1000 -s format jpeg -s formatOptions 60 $f --out a.jpg >/dev/null; echo "IMG $(basename $f .png) $(base64 -i a.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         with: { name: captures-iphone, path: captures }

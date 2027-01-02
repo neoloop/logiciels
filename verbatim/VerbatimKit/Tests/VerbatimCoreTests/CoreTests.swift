@@ -131,6 +131,25 @@ final class CoreTests: XCTestCase {
         XCTAssertNotEqual(new.actions[1].id, old.actions[0].id)
     }
 
+    func testPastedText() throws {
+        XCTAssertNil(Recording.fromText(" \n\n ", title: "", template: .meeting))
+        var recording = try XCTUnwrap(Recording.fromText("Décision : livrer jeudi.\r\n\n  - Léa prévient le client\n", title: " ", template: .meeting))
+        XCTAssertFalse(recording.titleIsCustom)
+        XCTAssertEqual(recording.segments.map(\.text), ["Décision : livrer jeudi.", "- Léa prévient le client"])
+        let body = String(decoding: try ClaudeAPI.request(recording: recording, apiKey: "k").httpBody!, as: UTF8.self)
+        XCTAssertTrue(body.contains("texte collé"))
+        XCTAssertFalse(body.contains("[00:00]"))
+        recording.summary = sample().summary
+        let md = Exporter.markdown(recording)
+        XCTAssertTrue(md.contains("## Texte d'origine\n\nDécision : livrer jeudi."))
+        XCTAssertFalse(md.contains("00:00"))
+        XCTAssertTrue(md.contains("```mermaid"))
+        let store = RecordingStore(root: temp)
+        try store.save(recording)
+        XCTAssertEqual(try store.list().recordings.first?.source, .text)
+        XCTAssertTrue(try Recording.fromText("a", title: "Point", template: .memo).map(\.titleIsCustom)!)
+    }
+
     func testCallDetector() {
         var d = CallDetector()
         XCTAssertNil(d.update(bundleIDsUsingMic: ["us.zoom.xos"]))

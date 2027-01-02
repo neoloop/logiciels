@@ -97,7 +97,7 @@ public enum SummaryTemplate: String, Codable, CaseIterable, Identifiable, Sendab
 }
 
 public struct Recording: Codable, Identifiable, Hashable, Sendable {
-    public enum Source: String, Codable, Sendable { case microphone, call, imported }
+    public enum Source: String, Codable, Sendable { case microphone, call, imported, text }
     public enum State: String, Codable, Sendable { case pending, transcribed, failed }
 
     public var id: UUID
@@ -127,6 +127,21 @@ public struct Recording: Codable, Identifiable, Hashable, Sendable {
         self.duration = duration; self.source = source; self.state = state; self.localeID = localeID
         self.template = template; self.tracks = tracks; self.speakers = speakers; self.segments = segments
         self.summary = summary; self.notes = notes; self.deviceID = deviceID
+    }
+
+    /// Réunion créée à partir d'un texte collé : ni audio, ni horodatage.
+    public var isText: Bool { source == .text }
+
+    /// Un segment par paragraphe du texte collé. `nil` si le texte est vide.
+    public static func fromText(_ text: String, title: String, template: SummaryTemplate, now: Date = Date(),
+                                deviceID: String = "") -> Recording? {
+        let segments = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map { Segment(start: 0, end: 0, text: $0) }
+        guard !segments.isEmpty else { return nil }
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Recording(title: title.isEmpty ? "Texte collé" : title, titleIsCustom: !title.isEmpty, createdAt: now,
+                         source: .text, state: .transcribed, template: template, segments: segments, deviceID: deviceID)
     }
 
     public func speakerName(_ id: String?) -> String? {

@@ -60,7 +60,7 @@ public enum LocalSummarizer {
             }
             chunks = TranscriptText.chunks(condensed.flatMap { $0.components(separatedBy: "\n") }, maxCharacters: chunkSize)
         }
-        let session = LanguageModelSession(instructions: SummaryPrompt.system(recording.template))
+        let session = LanguageModelSession(instructions: SummaryPrompt.system(recording))
         let notes = String(recording.notes.prefix(800))
         let reply = try await session.respond(to: SummaryPrompt.user(chunks[0], notes: notes), generating: GeneratedSummary.self,
                                               options: GenerationOptions(temperature: 0.2))

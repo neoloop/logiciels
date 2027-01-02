@@ -56,7 +56,9 @@ struct RecordingView: View {
                     }
             }
         }
-        .safeAreaInset(edge: .bottom) { PlayerBar(player: player, duration: recording.duration) }
+        .safeAreaInset(edge: .bottom) {
+            if !recording.isText { PlayerBar(player: player, duration: recording.duration) }
+        }
         .task(id: recording.id) { await player.load(model.audioURLs(recording)) }
         .onDisappear { player.stop() }
         #if os(iOS)
@@ -71,8 +73,8 @@ struct RecordingView: View {
             Button("Vers OneNote", systemImage: "book.closed") { Task { await model.sendToOneNote(recording) } }
             Divider()
             ShareLink("Partager le compte rendu", item: Exporter.markdown(recording, includeTranscript: false))
-            ShareLink("Partager avec la transcription", item: Exporter.markdown(recording))
-            ShareLink("Partager les sous-titres (SRT)", item: Exporter.srt(recording))
+            ShareLink(recording.isText ? "Partager avec le texte d'origine" : "Partager avec la transcription", item: Exporter.markdown(recording))
+            if !recording.isText { ShareLink("Partager les sous-titres (SRT)", item: Exporter.srt(recording)) }
         }
         .disabled(recording.segments.isEmpty)
     }
@@ -83,7 +85,9 @@ struct RecordingView: View {
                 ForEach(SummaryTemplate.allCases) { Text($0.label).tag($0) }
             }
             Button("Refaire le résumé") { model.enqueue(recording.id, transcribe: false) }.disabled(recording.segments.isEmpty)
-            Button("Refaire la transcription et le résumé") { model.enqueue(recording.id, transcribe: true) }
+            if !recording.isText {
+                Button("Refaire la transcription et le résumé") { model.enqueue(recording.id, transcribe: true) }
+            }
         }
         .disabled(model.work[recording.id] != nil)
     }
@@ -201,7 +205,9 @@ struct TranscriptTab: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    ForEach(recording.segments) { segment in
+                    if recording.isText {
+                        ForEach(recording.segments) { Text($0.text).textSelection(.enabled) }
+                    } else { ForEach(recording.segments) { segment in
                         let isCurrent = player.isPlaying && player.time >= segment.start && player.time < segment.end
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
@@ -216,9 +222,9 @@ struct TranscriptTab: View {
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(isCurrent ? Color.accentColor.opacity(0.14) : .clear, in: .rect(cornerRadius: 8))
-                    }
+                    } }
                 }
-                .frame(maxWidth: 720)
+                .frame(maxWidth: 720, alignment: .leading)
                 .padding()
                 .frame(maxWidth: .infinity)
             }

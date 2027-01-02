@@ -7,6 +7,7 @@ Enregistreur de réunions pour iPhone et Mac : transcription sur l'appareil, com
 - **Enregistrer** : iPhone (écran verrouillé compris) ; sur Mac, micro seul, ou micro et son des autres participants d'un appel.
 - **Détecter les appels sur Mac** : Zoom, Teams, Webex, Slack, WhatsApp, FaceTime, navigateur. L'app propose d'enregistrer ou démarre seule.
 - **Importer** des fichiers audio, dont ceux exportés de Plaud.
+- **Coller un texte** (résumé, notes, transcription) pour en tirer le même compte rendu, les tâches et la carte mentale.
 - **Transcrire** avec le modèle d'Apple, sur l'appareil.
 - **Résumer** avec Apple Intelligence (sur l'appareil) ou Claude (votre clé API).
 - **Carte mentale** tirée du compte rendu, exportable en image.

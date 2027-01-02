@@ -5,6 +5,11 @@ import VerbatimCore
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var isImporting = false
+    #if DEBUG
+    @State private var isPasting = CommandLine.arguments.contains("-coller")
+    #else
+    @State private var isPasting = false
+    #endif
     @State private var showsSettings = false
     @State private var toDelete: Recording?
 
@@ -26,7 +31,7 @@ struct RootView: View {
             .overlay {
                 if model.recordings.isEmpty {
                     ContentUnavailableView("Aucun enregistrement", systemImage: "waveform",
-                                           description: Text("Enregistrez une réunion ou importez un fichier audio, par exemple exporté de Plaud."))
+                                           description: Text("Enregistrez une réunion ou importez un fichier audio, par exemple exporté de Plaud. Vous pouvez aussi coller un résumé."))
                 } else if model.filtered.isEmpty {
                     ContentUnavailableView.search(text: model.search)
                 }
@@ -38,6 +43,9 @@ struct RootView: View {
             .toolbar {
                 ToolbarItem {
                     Button("Importer un fichier audio", systemImage: "square.and.arrow.down") { isImporting = true }
+                }
+                ToolbarItem {
+                    Button("Coller un texte", systemImage: "doc.on.clipboard") { isPasting = true }
                 }
                 #if os(iOS)
                 ToolbarItem(placement: .topBarLeading) {
@@ -53,6 +61,7 @@ struct RootView: View {
                 ContentUnavailableView("Choisissez un enregistrement", systemImage: "text.bubble")
             }
         }
+        .sheet(isPresented: $isPasting) { PasteTextView() }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await model.importAudio(urls) } }
         }
@@ -97,7 +106,9 @@ struct RecordingRow: View {
             HStack(spacing: 6) {
                 Text(recording.createdAt, format: .dateTime.day().month().hour().minute())
                 Text("·")
-                Text(TranscriptText.timestamp(recording.duration)).monospacedDigit()
+                if recording.isText { Text("Texte") } else {
+                    Text(TranscriptText.timestamp(recording.duration)).monospacedDigit()
+                }
                 Spacer()
                 if let work { WorkLabel(work: work) } else if recording.failure != nil {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)

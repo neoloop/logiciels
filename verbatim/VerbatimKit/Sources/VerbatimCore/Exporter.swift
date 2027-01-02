@@ -14,7 +14,8 @@ public enum Exporter {
 
         var out = ["---", "date: \(iso.string(from: recording.createdAt))", "type: \(recording.template.rawValue)",
                    "tags: [verbatim]", "---", "", "# \(recording.title)", "",
-                   "\(formatter.string(from: recording.createdAt)) · \(TranscriptText.timestamp(recording.duration))"]
+                   formatter.string(from: recording.createdAt)
+                       + (recording.isText ? "" : " · \(TranscriptText.timestamp(recording.duration))")]
         if let summary = recording.summary {
             out += ["", "## Résumé", "", summary.overview]
             for section in summary.sections where !section.bullets.isEmpty {
@@ -32,8 +33,9 @@ public enum Exporter {
         }
         if !recording.notes.isEmpty { out += ["", "## Notes", "", recording.notes] }
         if includeTranscript && !recording.segments.isEmpty {
-            out += ["", "## Transcription"]
+            out += ["", recording.isText ? "## Texte d'origine" : "## Transcription"]
             for segment in recording.segments {
+                if recording.isText { out += ["", segment.text]; continue }
                 let who = recording.speakerName(segment.speakerID).map { "**\($0)** " } ?? ""
                 out += ["", "\(who)`\(TranscriptText.timestamp(segment.start))`  ", segment.text]
             }

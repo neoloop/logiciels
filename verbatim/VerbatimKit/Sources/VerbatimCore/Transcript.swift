@@ -64,7 +64,7 @@ public enum TranscriptText {
     public static func lines(_ recording: Recording) -> [String] {
         recording.segments.map { segment in
             let who = recording.speakerName(segment.speakerID).map { "\($0) : " } ?? ""
-            return "[\(timestamp(segment.start))] \(who)\(segment.text)"
+            return (recording.isText ? "" : "[\(timestamp(segment.start))] ") + who + segment.text
         }
     }
 

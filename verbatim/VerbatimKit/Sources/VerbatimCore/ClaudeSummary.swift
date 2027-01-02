@@ -4,10 +4,14 @@ import FoundationNetworking
 #endif
 
 public enum SummaryPrompt {
-    public static func system(_ template: SummaryTemplate) -> String {
-        """
-        Tu rédiges le compte rendu d'un enregistrement à partir de sa transcription automatique.
-        \(template.guidance)
+    public static func system(_ recording: Recording) -> String {
+        let origin = recording.isText
+            ? "Tu mets en forme le compte rendu d'une réunion à partir d'un texte collé : résumé, notes ou transcription. " +
+              "Reprends toutes les décisions et toutes les tâches qu'il contient."
+            : "Tu rédiges le compte rendu d'un enregistrement à partir de sa transcription automatique."
+        return """
+        \(origin)
+        \(recording.template.guidance)
         Écris en français, quelle que soit la langue de l'enregistrement. N'invente rien : si une rubrique n'a pas de contenu, \
         laisse-la de côté. La transcription peut contenir des erreurs de reconnaissance ; corrige-les seulement quand le \
         contexte ne laisse pas de doute. Pour une action, laisse le responsable et l'échéance vides s'ils ne sont pas dits.
@@ -55,7 +59,7 @@ public enum ClaudeAPI {
             "model": model,
             "max_tokens": 16_000,
             "fallbacks": "default",
-            "system": SummaryPrompt.system(recording.template),
+            "system": SummaryPrompt.system(recording),
             "messages": [[
                 "role": "user",
                 "content": SummaryPrompt.user(TranscriptText.lines(recording).joined(separator: "\n"), notes: recording.notes),

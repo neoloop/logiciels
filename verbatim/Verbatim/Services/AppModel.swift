@@ -243,6 +243,21 @@ final class AppModel {
         }
     }
 
+    /// - Returns: faux si le texte n'a pas pu être enregistré ; la saisie doit alors rester affichée.
+    func addText(_ text: String, title: String, template: SummaryTemplate) async -> Bool {
+        guard let recording = Recording.fromText(text, title: title, template: template, deviceID: settings.deviceID) else { return false }
+        let store = store
+        do { try await Task.detached { try store.save(recording) }.value } catch {
+            message = "Sauvegarde impossible : \(error.localizedDescription)"
+            return false
+        }
+        recordings.insert(recording, at: 0)
+        recordings.sort { $0.createdAt > $1.createdAt }
+        selection = recording.id
+        enqueue(recording.id, transcribe: false)
+        return true
+    }
+
     // MARK: Transcription et résumé
 
     func enqueue(_ id: UUID, transcribe: Bool) {
@@ -286,6 +301,10 @@ final class AppModel {
                 update(id) { $0.state = .failed; $0.failure = error.localizedDescription }
                 return
             }
+        }
+        if settings.engine == .none && !transcribe {
+            update(id) { $0.failure = "Choisissez un moteur de résumé dans les réglages." }
+            return
         }
         guard settings.engine != .none, let current = recordings.first(where: { $0.id == id }), !current.segments.isEmpty else { return }
         work[id] = .summarizing
